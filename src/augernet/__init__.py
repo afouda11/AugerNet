@@ -23,7 +23,7 @@ Usage
 """
 import os
 
-__version__ = '2.1.0'
+__version__ = '2.1.1'
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 

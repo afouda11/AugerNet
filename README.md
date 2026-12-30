@@ -2,7 +2,7 @@
 
 *Machine learning for Auger-electron spectroscopy (AES) and x-ray photoelectron spectroscopy (XPS)*
 
-v2.1.0 of AugerNet now includes fully operational:
+v2.1.1 of AugerNet now includes fully operational:
 1) Equivariant GNN predictions of: 
   - a: core-electron binding energies (CEBE) 
   - b: Auger-Electron spectra (AES) 
@@ -84,7 +84,7 @@ python -m augernet --config examples/gnn_auger_configs/train_auger_cebe_multi_ta
 python -m augernet --config examples/cnn_auger_configs/cv_film_chemical.yml
 # TRAIN run for No E_b or merging scheme, quick example check:
 python -m augernet --config examples/cnn_auger_configs/train.yml
-# PARAM search run one the FWHM broadening used for Figure 6 in the paper: 
+# PARAM search run one the FWHM broadening used for Figure 7 in the paper: 
 # No merging and E_b inlcuded with augmentation to input
 python -m augernet --config examples/cnn_auger_configs/fwhm_aug.yml
 
@@ -224,7 +224,10 @@ modes also create a `models/` subdirectory.
 
 ### CNN output files (per fold)
 
+For the evaluation set, scores are printed for all 42 carbons and for the 24 symmetry-unique carbons (“Deduped”).\ 
+The manuscript reports the 24-carbon scores, averaged over 10 folds. The list of carbons is in src/augernet/eval_symmetry.py.\
 Details for this model will be released in a future release.
+
 
 ## Data Preparation
 Processed and raw data files are stored at https://zenodo.org/records/22283453\ 

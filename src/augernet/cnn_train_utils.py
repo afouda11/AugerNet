@@ -31,6 +31,7 @@ from augernet.carbon_environment import (
     CARBON_ENVIRONMENT_PATTERNS,
     NUM_CARBON_CATEGORIES,
 )
+from augernet.eval_symmetry import unique_carbon_mask 
 
 # =============================================================================
 # CONSTANTS
@@ -460,50 +461,41 @@ class CNNTrainer:
 # EVALUATION
 # =============================================================================
 
-def dedup_pairs(mol_names, y_true, y_pred):
-    """One (true, pred) entry per distinct (molecule, true, pred) triple."""
-    seen, dl, dp = set(), [], []
-    for mol, t, p in zip(mol_names, y_true, y_pred):
-        key = (mol, int(t), int(p))
-        if key not in seen:
-            seen.add(key)
-            dl.append(int(t))
-            dp.append(int(p))
-    return np.array(dl), np.array(dp)
+def _scores(y_true, y_pred) -> dict:
+    """Accuracy, precision, recall and F1.
 
-
-def classification_metrics(mol_names, y_true, y_pred) -> dict:
-    """Per-atom and deduplicated classification metrics.
-
-    Macro P/R/F1 use sklearn's default label set -- the union of classes in
-    y_true and y_pred (no ``labels=``) -- identically for all three, so they are
-    comparable column-to-column in the manuscript tables.  Dedup collapses
-    atoms with the same (molecule, true, pred) triple, so symmetry-equivalent
-    carbons count once.
+    Macro averages run over the classes present in ``y_true`` only, so a class
+    that is predicted but never true does not enter the average.
     """
-
-    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     labels = np.unique(y_true)
-    out = {
-        'accuracy':           accuracy_score(y_true, y_pred),
-        'f1_macro':           f1_score(y_true, y_pred, labels=labels, average='macro', zero_division=0),
-        'f1_weighted':        f1_score(y_true, y_pred, average='weighted', zero_division=0),
-        'precision_macro':    precision_score(y_true, y_pred, labels=labels, average='macro', zero_division=0),
-        'precision_weighted': precision_score(y_true, y_pred, average='weighted', zero_division=0),
-        'recall_macro':       recall_score(y_true, y_pred, labels=labels, average='macro', zero_division=0),
-        'recall_weighted':    recall_score(y_true, y_pred, average='weighted', zero_division=0),
-    }
-    dl, dp = dedup_pairs(mol_names, y_true, y_pred)
-    labels_dedup = np.unique(dl)
     with warnings.catch_warnings():
+        # few carbons, many classes: sklearn asks whether this is regression
         warnings.simplefilter("ignore", UserWarning)
-        out.update({
-            'dedup_accuracy':        accuracy_score(dl, dp),
-            'dedup_f1_macro':        f1_score(dl, dp, labels=labels_dedup, average='macro', zero_division=0),
-            'dedup_f1_weighted':     f1_score(dl, dp, average='weighted', zero_division=0),
-            'dedup_precision_macro': precision_score(dl, dp, labels=labels_dedup, average='macro', zero_division=0),
-            'dedup_recall_macro':    recall_score(dl, dp, labels=labels_dedup, average='macro', zero_division=0),
-        })
+        return {
+            'accuracy':           accuracy_score(y_true, y_pred),
+            'f1_macro':           f1_score(y_true, y_pred, labels=labels, average='macro', zero_division=0),
+            'f1_weighted':        f1_score(y_true, y_pred, average='weighted', zero_division=0),
+            'precision_macro':    precision_score(y_true, y_pred, labels=labels, average='macro', zero_division=0),
+            'precision_weighted': precision_score(y_true, y_pred, average='weighted', zero_division=0),
+            'recall_macro':       recall_score(y_true, y_pred, labels=labels, average='macro', zero_division=0),
+            'recall_weighted':    recall_score(y_true, y_pred, average='weighted', zero_division=0),
+        }
+
+def classification_metrics(mol_names, y_true, y_pred, unique=None) -> dict:
+    """Classification metrics over all carbons and, optionally, the unique ones.
+
+    ``unique`` is a boolean mask, one entry per carbon, that is True for the
+    carbons to keep (see ``eval_symmetry.unique_carbon_mask``).  With a mask,
+    the same scores on those carbons are added under ``dedup_*``.  Without one,
+    no ``dedup_*`` score is returned.  ``mol_names`` is not used; it is kept so
+    that existing calls still work.
+    """
+    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
+    out = _scores(y_true, y_pred)
+    if unique is not None:
+        unique = np.asarray(unique, dtype=bool)
+        out.update({f'dedup_{name}': value for name, value in
+                    _scores(y_true[unique], y_pred[unique]).items()})
     return out
 
 def evaluate_with_molecule_details(
@@ -588,35 +580,48 @@ def evaluate_with_molecule_details(
         csv_path = Path(output_dir) / f"eval_{eval_type}{csv_suffix}.csv"
         csv_df.to_csv(csv_path, index=False)
         print(f"\nSaved evaluation CSV: {csv_path}")
-        print(f"  Rows: {len(csv_df)} (deduplicated from {len(csv_records)} atoms)")
+        print(f"  Rows: {len(csv_df)} (one per carbon)")
 
-    metrics = classification_metrics(df_reset['mol_name'].values, all_labels, all_preds)
+    # Only the evaluation set is scored on its symmetry-unique carbons; every
+    # hold-out carbon counts.
+    unique = None
+    if eval_type == 'eval_auger':
+        unique = unique_carbon_mask(df_reset['mol_name'], df_reset['atom_idx'])
 
-    dedup_labels, dedup_preds = dedup_pairs(df_reset['mol_name'].values, all_labels, all_preds)
+    metrics = classification_metrics(df_reset['mol_name'].values,
+                                     all_labels, all_preds, unique=unique)
+
+    def print_scores(title, prefix=''):
+        print(f"  {title}:  "
+              f"Acc={metrics[prefix + 'accuracy']*100:.1f}%  "
+              f"F1-mac={metrics[prefix + 'f1_macro']:.4f}  "
+              f"F1-wt={metrics[prefix + 'f1_weighted']:.4f}  "
+              f"P-mac={metrics[prefix + 'precision_macro']:.4f}  "
+              f"R-mac={metrics[prefix + 'recall_macro']:.4f}")
 
     print("\n== SUMMARY STATISTICS ==")
+    print_scores(f"Per-atom ({len(all_labels)} atoms)")
 
-    print(f"  Per-atom  ({len(all_labels)} atoms):  "
-          f"Acc={metrics['accuracy']*100:.1f}%  F1-mac={metrics['f1_macro']:.4f}  F1-wt={metrics['f1_weighted']:.4f}  "
-          f"P-mac={metrics['precision_macro']:.4f}  R-mac={metrics['recall_macro']:.4f}")
-    print(f"  Deduped   ({len(dedup_labels)} pairs):  "
-          f"Acc={metrics['dedup_accuracy']*100:.1f}%  F1-mac={metrics['dedup_f1_macro']:.4f}  F1-wt={metrics['dedup_f1_weighted']:.4f}  "
-          f"P-mac={metrics['dedup_precision_macro']:.4f}  R-mac={metrics['dedup_recall_macro']:.4f}")
+    table_labels, table_preds = all_labels, all_preds
+    table_title = f"all {len(all_labels)} carbons"
+    if unique is not None:
+        keep = np.asarray(unique, dtype=bool)
+        table_labels, table_preds = all_labels[keep], all_preds[keep]
+        table_title = f"{keep.sum()} symmetry-unique carbons"
+        print_scores(f"Deduped ({table_title})", 'dedup_')
 
-    print("\n  Per-Class (deduplicated):")
+    print(f"\n  Per-Class ({table_title}):")
     print("  " + "-" * 70)
-    for label in sorted(np.unique(dedup_labels)):
-        mask = dedup_labels == label
+    for label in np.unique(table_labels):
+        mask = table_labels == label
         support = mask.sum()
-        correct = ((dedup_preds == dedup_labels) & mask).sum()
-        acc = correct / support if support > 0 else 0
+        correct = (table_preds[mask] == label).sum()
         name = class_names[label] if label < len(class_names) else f"class_{label}"
-        print(f"  {name:40s}: {correct:3d}/{support:3d} ({acc*100:5.1f}%)")
+        print(f"  {name:40s}: {correct:3d}/{support:3d} ({correct/support*100:5.1f}%)")
 
     return {
         **metrics,
         'predictions': all_preds, 'labels': all_labels, 'probabilities': all_probs,
-        'dedup_predictions': dedup_preds, 'dedup_labels': dedup_labels,
     }
 
 # =============================================================================

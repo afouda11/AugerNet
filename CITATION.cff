@@ -5,7 +5,7 @@ authors:
     given-names: Adam Emad Ahmed
     orcid: https://orcid.org/0000-0002-9445-5537
 title: "AugerNet: GNN predictions and CNN classifications of core-electron binding energies and Auger spectra"
-version: 2.1.0
+version: 2.1.1
 identifiers:
   - type: doi
     value: 10.5281/zenodo.19689173 

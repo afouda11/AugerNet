@@ -33,6 +33,8 @@ from augernet.backend_cnn import (load_data, cnn_fold_split, _dataset_params,
                                   _resolve_class_names, _present)
 from augernet.train_driver import split_holdout
 
+from augernet.eval_symmetry import unique_carbon_mask
+
 cfg = load_config(sys.argv[1] if len(sys.argv) > 1 else 'cv.yml')
 out_dir = os.path.join(cfg.result_dir, 'baseline_results', cfg.merge_scheme)
 os.makedirs(out_dir, exist_ok=True)
@@ -94,7 +96,9 @@ def to_arrays(frame):
 
 arrays = {name: to_arrays(frame) for name, frame in frames.items()}
 spec_c, be_c, y_c, mol_c = arrays['calc']
-
+# Symmetry-unique carbons of the eval set, scored as dedup_*; other splits: none.
+UNIQUE = {'eval': unique_carbon_mask(frames['eval']['mol_name'],
+                                     frames['eval']['atom_idx'])}
 
 def fold_splits(fold):
     """Train / val / hold-out / eval arrays for one CV fold."""
@@ -143,7 +147,8 @@ for fold in range(1, cfg.n_folds + 1):
         results[name][fold] = {}
         for sp in SPLITS:
             y_true, y_pred = s[sp]['y'], model.predict(X(s[sp]))
-            m = classification_metrics(s[sp]['mols'], y_true, y_pred)
+            m = classification_metrics(s[sp]['mols'], y_true, y_pred,
+                                        unique=UNIQUE.get(sp))
             results[name][fold][sp] = {'metrics': m, 'y_true': y_true,
                                        'y_pred': y_pred}
             rows.append({'model': name, 'fold': fold, 'split': sp,
@@ -165,8 +170,9 @@ summary = summary.reset_index()
 show = ('accuracy', 'recall_macro', 'f1_macro')
 print(f"\n{'model':<11s} {'split':<8s} " + ' '.join(f'{k:>17s}' for k in show))
 for _, r in summary.iterrows():
+    d = 'dedup_' if r['split'] == 'eval' else ''      # eval: unique carbons only
     print(f"{r['model']:<11s} {r['split']:<8s} " + ' '.join(
-        f"{r[f'mean_{k}']:>8.4f} +/-{r[f'std_{k}']:.4f}" for k in show))
+        f"{r[f'mean_{d}{k}']:>8.4f} +/-{r[f'std_{d}{k}']:.4f}" for k in show))
 
 per_fold.to_csv(os.path.join(out_dir, 'gb_metrics_per_fold.csv'), index=False)
 summary.to_csv(os.path.join(out_dir, 'gb_metrics_summary.csv'), index=False)

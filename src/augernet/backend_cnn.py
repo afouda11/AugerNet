@@ -925,7 +925,7 @@ def load_saved_model(save_paths, data, cfg):
 
 
 # =============================================================================
-#  run_evaluation — kept as a thin shim for the driver
+#  run_evaluation 
 # =============================================================================
 
 def run_evaluation(model_result, data, fold, output_dir, png_dir, cfg,
@@ -979,6 +979,11 @@ def run_evaluation(model_result, data, fold, output_dir, png_dir, cfg,
 
     _print_block('Calc hold-out (GNN-consistent, 50 molecules)', holdout_results)
     _print_block('Eval-auger (calc spectra)', eval_auger_results)
+    if eval_auger_results and 'dedup_accuracy' in eval_auger_results:
+        _print_block('Eval-auger, symmetry-unique carbons',
+                     {k.removeprefix('dedup_'): v
+                      for k, v in eval_auger_results.items()
+                      if k.startswith('dedup_')})
 
     # Measured spectra.  Only molecules with one carbon environment qualify,
     # so this is a small set -- reported per molecule rather than aggregated.

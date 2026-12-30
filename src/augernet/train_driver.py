@@ -79,8 +79,9 @@ _EVAL_COLUMNS = {
     'auger-cnn': [('best_val_f1',    'Val F1',      9, '.4f'),
                   ('test_f1_macro',  'F1 HO',       9, '.4f'),
                   ('test_acc',       'Acc HO',      9, '.4f'),
-                  ('eval_f1_macro',  'F1 Eval',    10, '.4f'),
-                  ('eval_acc',       'Acc Eval',   10, '.4f')],
+                  ('eval_dedup_f1_macro',  'F1 Eval',  10, '.4f'),
+                  ('eval_dedup_rec_macro', 'Rec Eval', 10, '.4f'),
+                  ('eval_dedup_acc',       'Acc Eval', 10, '.4f')],
 }
 
 _RANK_METRIC = {
